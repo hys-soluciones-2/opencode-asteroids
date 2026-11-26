@@ -119,6 +119,10 @@ class Asteroid {
 }
 
 // ── Ship ──────────────────────────────────────────────────────────────────────
+const LELOCIDAD_DURATION = 5;   // segundos
+const LELOCIDAD_MULT     = 2;
+const LELOCIDAD_COOLDOWN = 10;  // segundos
+
 class Ship {
   constructor() { this.reset(); }
 
@@ -129,34 +133,54 @@ class Ship {
     this.vx     = 0;
     this.vy     = 0;
     this.radius = 12;
-    this.thrusting     = false;
-    this.invincible    = 3;
-    this.shootCooldown = 0;
-    this.dead          = false;
+    this.thrusting         = false;
+    this.invincible        = 3;
+    this.shootCooldown     = 0;
+    this.lelocidadTimer    = 0;
+    this.lelocidadCooldown = 0;
+    this.boostSource       = null;
+    this.dead              = false;
   }
 
   update(dt) {
     if (this.dead) return;
     if (this.invincible    > 0) this.invincible    -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
+    if (this.lelocidadTimer    > 0) this.lelocidadTimer    = Math.max(0, this.lelocidadTimer - dt);
+    if (this.lelocidadCooldown > 0) this.lelocidadCooldown = Math.max(0, this.lelocidadCooldown - dt);
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
     const DRAG   = 0.987;
+    const thrust = THRUST * (this.lelocidadTimer > 0 ? LELOCIDAD_MULT : 1);
 
     if (keys['ArrowLeft'])  this.angle -= ROT * dt;
     if (keys['ArrowRight']) this.angle += ROT * dt;
 
     this.thrusting = !!keys['ArrowUp'];
     if (this.thrusting) {
-      this.vx += Math.cos(this.angle) * THRUST * dt;
-      this.vy += Math.sin(this.angle) * THRUST * dt;
+      this.vx += Math.cos(this.angle) * thrust * dt;
+      this.vy += Math.sin(this.angle) * thrust * dt;
     }
 
     this.vx *= DRAG;
     this.vy *= DRAG;
     this.x = wrap(this.x + this.vx * dt, W);
     this.y = wrap(this.y + this.vy * dt, H);
+  }
+
+  activateLelocidad() {
+    if (this.dead || this.lelocidadTimer > 0 || this.lelocidadCooldown > 0) return false;
+    this.lelocidadTimer    = LELOCIDAD_DURATION;
+    this.lelocidadCooldown = LELOCIDAD_COOLDOWN;
+    this.boostSource       = 'lelocidad';
+    return true;
+  }
+
+  applyVelocodad() {
+    this.lelocidadTimer    = LELOCIDAD_DURATION;
+    this.lelocidadCooldown = LELOCIDAD_COOLDOWN;
+    this.boostSource       = 'velocodad';
   }
 
   tryShoot() {
@@ -176,7 +200,7 @@ class Ship {
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    ctx.strokeStyle = '#fff';
+    ctx.strokeStyle = this.lelocidadTimer > 0 ? '#66e0ff' : '#fff';
     ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
 
@@ -199,6 +223,53 @@ class Ship {
       ctx.stroke();
     }
 
+    ctx.restore();
+  }
+}
+
+// ── Power-up: velocodad ───────────────────────────────────────────────────────
+const VELOCODAD_TTL       = 10;  // segundos que permanece en pantalla
+const VELOCODAD_MIN_GAP   = 8;   // segundos mínimos entre apariciones
+const VELOCODAD_MAX_GAP   = 15;  // segundos máximos entre apariciones
+const VELOCODAD_MARGIN    = 40;  // separación de los bordes
+const VELOCODAD_SAFE_DIST = 100; // separación de la nave al aparecer
+
+class Velocodad {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.ttl = VELOCODAD_TTL;
+    this.rot = rand(0, Math.PI * 2);
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.ttl -= dt;
+    this.rot += 1.6 * dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.globalAlpha = this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0 ? 0.25 : 1;
+    ctx.strokeStyle = '#ff3df2';
+    ctx.fillStyle   = '#ff3df2';
+    ctx.lineWidth   = 2;
+    ctx.lineJoin    = 'round';
+    ctx.beginPath();
+    ctx.moveTo( 0, -14);
+    ctx.lineTo(14,   0);
+    ctx.lineTo( 0,  14);
+    ctx.lineTo(-14,  0);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('V', 0, 0);
     ctx.restore();
   }
 }
@@ -236,10 +307,10 @@ class Particle {
 }
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles;
+let ship, bullets, asteroids, particles, velocodad;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
-let deadTimer;
+let deadTimer, velocodadTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -253,6 +324,20 @@ function spawnAsteroids(count) {
   }
 }
 
+function spawnVelocodad() {
+  let x, y;
+  do {
+    x = rand(VELOCODAD_MARGIN, W - VELOCODAD_MARGIN);
+    y = rand(VELOCODAD_MARGIN, H - VELOCODAD_MARGIN);
+  } while (Math.hypot(x - ship.x, y - ship.y) < VELOCODAD_SAFE_DIST);
+  velocodad = new Velocodad(x, y);
+}
+
+function resetVelocodad() {
+  velocodad = null;
+  velocodadTimer = rand(VELOCODAD_MIN_GAP, VELOCODAD_MAX_GAP);
+}
+
 function initGame() {
   ship          = new Ship();
   bullets   = [];
@@ -263,6 +348,7 @@ function initGame() {
   level  = 1;
   state  = 'playing';
   spawnAsteroids(4);
+  resetVelocodad();
 }
 
 function nextLevel() {
@@ -271,6 +357,7 @@ function nextLevel() {
   particles = [];
   ship.reset();
   spawnAsteroids(3 + level);
+  resetVelocodad();
 }
 
 function explode(x, y, count = 8) {
@@ -312,7 +399,26 @@ function update(dt) {
     bullets.push(...ship.tryShoot());
   }
 
+  // LELOCIDAD: duplica el empuje durante 5 segundos
+  if (pressed('KeyL')) ship.activateLelocidad();
+
   ship.update(dt);
+
+  // Power-up velocodad: aparece al azar y se recoge al chocar con la nave
+  if (velocodad) {
+    velocodad.update(dt);
+    if (velocodad.dead) {
+      resetVelocodad();
+    } else if (dist(ship, velocodad) < ship.radius + velocodad.radius) {
+      explode(velocodad.x, velocodad.y, 8);
+      ship.applyVelocodad();
+      resetVelocodad();
+    }
+  } else {
+    velocodadTimer -= dt;
+    if (velocodadTimer <= 0) spawnVelocodad();
+  }
+
   bullets.forEach(b => b.update(dt));
   asteroids.forEach(a => a.update(dt));
   particles.forEach(p => p.update(dt));
@@ -375,6 +481,21 @@ function drawHUD() {
   ctx.textAlign = 'left';
   ctx.fillText(`SCORE  ${score}`, 14, 26);
 
+  if (state === 'playing') {
+    if (ship.lelocidadTimer > 0) {
+      const fromItem = ship.boostSource === 'velocodad';
+      ctx.fillStyle = fromItem ? '#ff3df2' : '#66e0ff';
+      ctx.fillText(`${fromItem ? 'VELOCODAD' : 'LELOCIDAD'} ${ship.lelocidadTimer.toFixed(1)}s`, 14, 46);
+    } else if (ship.lelocidadCooldown > 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillText(`LELOCIDAD ${Math.ceil(ship.lelocidadCooldown)}s`, 14, 46);
+    } else {
+      ctx.fillStyle = '#7CFC00';
+      ctx.fillText('LELOCIDAD [L] LISTO', 14, 46);
+    }
+    ctx.fillStyle = '#fff';
+  }
+
   ctx.textAlign = 'center';
   ctx.fillText(`NIVEL ${level}`, W / 2, 26);
 
@@ -400,6 +521,7 @@ function draw() {
   particles.forEach(p => p.draw());
   asteroids.forEach(a => a.draw());
   bullets.forEach(b => b.draw());
+  if (velocodad) velocodad.draw();
   ship.draw();
 
   drawHUD();
