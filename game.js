@@ -62,16 +62,26 @@ const RADII  = [0, 16, 30, 50];   // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
+const ESTRELLA_SPEED_MULT = 3;    // la estrella fugaz va 3 veces más rápido
+const ESTRELLA_TTL        = 5;    // segundos que tarda en apagarse
+const ESTRELLA_MIN_GAP    = 12;   // segundos mínimos entre apariciones
+const ESTRELLA_MAX_GAP    = 20;   // segundos máximos entre apariciones
+const ESTRELLA_MARGIN     = 20;   // separación interior respecto al borde
+const ESTRELLA_SAFE_DIST  = 130;  // separación de la nave al aparecer
+
 class Asteroid {
-  constructor(x, y, size = 3) {
+  constructor(x, y, size = 3, estrella = false) {
     this.x    = x;
     this.y    = y;
     this.size = size;
     this.radius = RADII[size];
+    this.estrella = estrella;
+    this.ttl = ESTRELLA_TTL;
+    this.life = ESTRELLA_TTL;
     this.dead = false;
 
     const angle = rand(0, Math.PI * 2);
-    const speed = SPEEDS[size] + rand(-15, 15);
+    const speed = (SPEEDS[size] + rand(-15, 15)) * (estrella ? ESTRELLA_SPEED_MULT : 1);
     this.vx = Math.cos(angle) * speed;
     this.vy = Math.sin(angle) * speed;
     this.rotSpeed = rand(-1.2, 1.2);
@@ -88,6 +98,10 @@ class Asteroid {
   }
 
   update(dt) {
+    if (this.estrella) {
+      this.ttl -= dt;
+      if (this.ttl <= 0) this.dead = true;
+    }
     this.x   = wrap(this.x + this.vx * dt, W);
     this.y   = wrap(this.y + this.vy * dt, H);
     this.rot += this.rotSpeed * dt;
@@ -104,9 +118,35 @@ class Asteroid {
   draw() {
     ctx.save();
     ctx.translate(this.x, this.y);
+
+    const alpha = this.estrella ? Math.max(0, this.ttl / this.life) : 1;
+    ctx.globalAlpha = this.estrella && alpha < 0.25 && Math.floor(this.ttl * 8) % 2 === 0
+      ? 0.25 : alpha;
+
+    if (this.estrella) {
+      // Estela en sentido contrario al movimiento
+      const speed = Math.hypot(this.vx, this.vy);
+      const len = speed * 0.14;
+      const ux = this.vx / speed;
+      const uy = this.vy / speed;
+      const grad = ctx.createLinearGradient(-ux * len, -uy * len, 0, 0);
+      grad.addColorStop(0, 'rgba(255, 224, 102, 0)');
+      grad.addColorStop(1, 'rgba(255, 224, 102, 0.9)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth   = 3;
+      ctx.lineCap     = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-ux * len, -uy * len);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth   = 2;
+    } else {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth   = 1.5;
+    }
+
     ctx.rotate(this.rot);
-    ctx.strokeStyle = '#fff';
-    ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
     ctx.beginPath();
     ctx.moveTo(this.verts[0][0], this.verts[0][1]);
@@ -310,7 +350,7 @@ class Particle {
 let ship, bullets, asteroids, particles, velocodad;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
-let deadTimer, velocodadTimer;
+let deadTimer, velocodadTimer, estrellaTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -338,6 +378,35 @@ function resetVelocodad() {
   velocodadTimer = rand(VELOCODAD_MIN_GAP, VELOCODAD_MAX_GAP);
 }
 
+function spawnEstrella() {
+  for (let intento = 0; intento < 10; intento++) {
+    // 0 = izquierda, 1 = derecha, 2 = arriba, 3 = abajo
+    const lado = randInt(0, 3);
+    const x = lado === 0 ? ESTRELLA_MARGIN
+            : lado === 1 ? W - ESTRELLA_MARGIN
+            : rand(ESTRELLA_MARGIN, W - ESTRELLA_MARGIN);
+    const y = lado === 2 ? ESTRELLA_MARGIN
+            : lado === 3 ? H - ESTRELLA_MARGIN
+            : rand(ESTRELLA_MARGIN, H - ESTRELLA_MARGIN);
+
+    // Rumbo hacia el lado opuesto, con una ligera desviación aleatoria
+    const ang = [0, Math.PI, Math.PI / 2, -Math.PI / 2][lado] + rand(-0.35, 0.35);
+    const estrella = new Asteroid(x, y, 1, true);
+    const speed = Math.hypot(estrella.vx, estrella.vy);
+    estrella.vx = Math.cos(ang) * speed;
+    estrella.vy = Math.sin(ang) * speed;
+
+    if (dist(estrella, ship) >= ESTRELLA_SAFE_DIST) {
+      asteroids.push(estrella);
+      return;
+    }
+  }
+}
+
+function resetEstrella() {
+  estrellaTimer = rand(ESTRELLA_MIN_GAP, ESTRELLA_MAX_GAP);
+}
+
 function initGame() {
   ship          = new Ship();
   bullets   = [];
@@ -349,6 +418,7 @@ function initGame() {
   state  = 'playing';
   spawnAsteroids(4);
   resetVelocodad();
+  resetEstrella();
 }
 
 function nextLevel() {
@@ -358,6 +428,7 @@ function nextLevel() {
   ship.reset();
   spawnAsteroids(3 + level);
   resetVelocodad();
+  resetEstrella();
 }
 
 function explode(x, y, count = 8) {
@@ -390,6 +461,7 @@ function update(dt) {
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
     asteroids.forEach(a => a.update(dt));
+    asteroids = asteroids.filter(a => !a.dead);
     if (deadTimer <= 0) { state = 'playing'; ship.reset(); }
     return;
   }
@@ -417,6 +489,13 @@ function update(dt) {
   } else {
     velocodadTimer -= dt;
     if (velocodadTimer <= 0) spawnVelocodad();
+  }
+
+  // Estrella fugaz: cruza la pantalla muy rápido y se apaga sola
+  estrellaTimer -= dt;
+  if (estrellaTimer <= 0) {
+    spawnEstrella();
+    resetEstrella();
   }
 
   bullets.forEach(b => b.update(dt));
