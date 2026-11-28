@@ -163,6 +163,9 @@ const LELOCIDAD_DURATION = 5;   // segundos
 const LELOCIDAD_MULT     = 2;
 const LELOCIDAD_COOLDOWN = 10;  // segundos
 
+const TRIPLE_DURATION = 5;   // segundos de triple shot al empezar cada vida/nivel
+const TRIPLE_SPACING  = 9;   // separación perpendicular entre trayectorias (px)
+
 class Ship {
   constructor() { this.reset(); }
 
@@ -179,6 +182,7 @@ class Ship {
     this.lelocidadTimer    = 0;
     this.lelocidadCooldown = 0;
     this.boostSource       = null;
+    this.tripleTimer       = TRIPLE_DURATION;
     this.dead              = false;
   }
 
@@ -188,6 +192,7 @@ class Ship {
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
     if (this.lelocidadTimer    > 0) this.lelocidadTimer    = Math.max(0, this.lelocidadTimer - dt);
     if (this.lelocidadCooldown > 0) this.lelocidadCooldown = Math.max(0, this.lelocidadCooldown - dt);
+    if (this.tripleTimer > 0) this.tripleTimer = Math.max(0, this.tripleTimer - dt);
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
@@ -229,7 +234,14 @@ class Ship {
     const NOSE = 21;
     const ox = this.x + Math.cos(this.angle) * NOSE;
     const oy = this.y + Math.sin(this.angle) * NOSE;
-    return [new Bullet(ox, oy, this.angle)];
+
+    if (this.tripleTimer <= 0) return [new Bullet(ox, oy, this.angle)];
+
+    // Tres balas paralelas desde la nariz, en la dirección de la nave
+    const px = -Math.sin(this.angle);
+    const py =  Math.cos(this.angle);
+    return [-TRIPLE_SPACING, 0, TRIPLE_SPACING].map(offset =>
+      new Bullet(ox + px * offset, oy + py * offset, this.angle));
   }
 
   draw() {
@@ -240,7 +252,8 @@ class Ship {
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    ctx.strokeStyle = this.lelocidadTimer > 0 ? '#66e0ff' : '#fff';
+    ctx.strokeStyle = this.tripleTimer > 0 ? '#ffe066'
+                    : this.lelocidadTimer > 0 ? '#66e0ff' : '#fff';
     ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
 
@@ -571,6 +584,11 @@ function drawHUD() {
     } else {
       ctx.fillStyle = '#7CFC00';
       ctx.fillText('LELOCIDAD [L] LISTO', 14, 46);
+    }
+
+    if (ship.tripleTimer > 0) {
+      ctx.fillStyle = '#ffe066';
+      ctx.fillText(`TRIPLE ${ship.tripleTimer.toFixed(1)}s`, 14, 66);
     }
     ctx.fillStyle = '#fff';
   }
