@@ -4,7 +4,7 @@ Clon del clásico arcade **Asteroids** implementado en canvas HTML5 puro, sin de
 
 ## Descripción
 
-Nave espacial en un campo de asteroides con envolvimiento de bordes (el espacio es toroidal). Destruye asteroides para sumar puntos: los grandes se parten en medianos, los medianos en pequeños. Incluye los power-ups **lelocidad** (tecla `L`) y **velocodad** (ítem aleatorio), que duplican la velocidad de la nave durante 5 segundos, y una **estrella fugaz** que aparece periódicamente desde un borde.
+Nave espacial en un campo de asteroides con envolvimiento de bordes (el espacio es toroidal). Destruye asteroides para sumar puntos: los grandes se parten en medianos, los medianos en pequeños. Incluye los power-ups **velocidad** (tecla `L`) y **velocodad** (ítem aleatorio), que duplican la velocidad de la nave durante 5 segundos; el **triple shot** (ítem con letra `T`), que hace que cada disparo suelte tres balas a la vez durante 5 segundos; y una **estrella fugaz** que aparece periódicamente desde un borde.
 
 ## Tecnologías
 
@@ -29,7 +29,8 @@ Luego visita `http://localhost:3000`.
 | `←` `→`   | Rotar nave |
 | `↑`       | Propulsar  |
 | `Espacio` | Disparar   |
-| `L`       | Activar lelocidad (5 s) |
+| `L`       | Activar velocidad (5 s) |
+| `S`       | Cambiar apariencia de la nave |
 
 ## Puntuación
 
@@ -44,6 +45,8 @@ Luego visita `http://localhost:3000`.
 - 3 vidas con invencibilidad temporal al reaparecer (parpadeo)
 - Asteroides se parten en fragmentos más pequeños al ser destruidos
 - Partículas de explosión al destruir asteroides
-- Power-up **lelocidad**: pulsa `L` para duplicar el empuje (y por tanto la velocidad) durante 5 segundos, con 10 segundos de enfriamiento
+- Power-up **velocidad**: pulsa `L` para duplicar el empuje (y por tanto la velocidad) durante 5 segundos, con 10 segundos de enfriamiento
+- **Triple shot**: aparece como ítem aleatorio cada 8–15 segundos (rombo magenta con la letra `T`); al recogerlo, cada disparo suelta tres balas paralelas en fila durante 5 segundos. Una barra en la esquina superior izquierda muestra cuánto queda y cuándo vuelve a estar listo
 - Ítem **velocodad**: aparece aleatoriamente cada 8–15 segundos (máximo uno a la vez); al recogerlo duplica la velocidad durante 5 segundos
 - **Estrella fugaz**: aparece cada 12–20 segundos desde uno de los bordes, viaja 3 veces más rápido que un asteroide pequeño y se desvanece a los 5 segundos; al destruirla suma 100 puntos y no se fragmenta
+- **Skins de nave**: 4 apariencias vectoriales (clásica, flecha, delta y fantasma). Pulsa `S` para cambiar en cualquier momento; la elección se guarda para la próxima partida

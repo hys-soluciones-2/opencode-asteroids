@@ -158,10 +158,114 @@ class Asteroid {
   }
 }
 
+// ── Skins de la nave ──────────────────────────────────────────────────────────
+// Todas mantienen la nariz en x ≈ 20 y un tamaño parecido al original, para no
+// cambiar la colisión (ship.radius) ni el origen de las balas (NOSE).
+const SKINS = [
+  {
+    name: 'CLÁSICA',
+    color: '#fff',
+    flame: 'rgba(255, 130, 0, 0.85)',
+    paths: [[[20, 0], [-12, -9], [-7, 0], [-12, 9]]],
+  },
+  {
+    name: 'FLECHA',
+    color: '#66e0ff',
+    flame: 'rgba(102, 224, 255, 0.85)',
+    paths: [[[21, 0], [-8, -6], [-14, -10], [-6, 0], [-14, 10], [-8, 6]]],
+  },
+  {
+    name: 'DELTA',
+    color: '#ff5fd2',
+    flame: 'rgba(255, 95, 210, 0.85)',
+    glow: '#ff5fd2',
+    paths: [[[19, 0], [-14, -12], [-8, 0], [-14, 12]]],
+    fills: [[[8, 0], [-2, -3], [-4, 0], [-2, 3]]],
+  },
+  {
+    name: 'FANTASMA',
+    color: '#7CFC00',
+    flame: 'rgba(124, 252, 0, 0.85)',
+    paths: [[[20, 0], [-6, -8], [-13, -8], [-8, 0], [-13, 8], [-6, 8]]],
+    fills: [[[20, 0], [-6, -8], [-8, 0], [-6, 8]]],
+  },
+];
+
+const SKIN_KEY = 'asteroids.skin';
+let skinIndex = loadSkinIndex();
+
+function loadSkinIndex() {
+  try {
+    const raw = localStorage.getItem(SKIN_KEY);
+    const n = raw === null ? 0 : parseInt(raw, 10);
+    return Number.isInteger(n) ? wrap(n, SKINS.length) : 0;
+  } catch (e) {
+    return 0;  // almacenamiento bloqueado (p. ej. file:// restrictivo)
+  }
+}
+
+function saveSkinIndex() {
+  try {
+    localStorage.setItem(SKIN_KEY, String(skinIndex));
+  } catch (e) {
+    // Sin persistencia: la skin sigue cambiando durante esta sesión.
+  }
+}
+
+function currentSkin() { return SKINS[skinIndex]; }
+
+function cycleSkin() {
+  skinIndex = wrap(skinIndex + 1, SKINS.length);
+  saveSkinIndex();
+}
+
+// Dibuja la silueta con el ctx ya trasladado y rotado. `stroke` permite
+// teñir la nave durante el boost sin alterar el color propio del skin.
+function drawShipShape(skin, scale = 1, stroke = skin.color) {
+  ctx.save();
+  ctx.scale(scale, scale);
+
+  if (skin.glow) {
+    ctx.shadowColor = skin.glow;
+    ctx.shadowBlur = 10;  // no se ve afectado por la escala del ctx
+  }
+
+  ctx.lineWidth   = 1.5;
+  ctx.lineJoin    = 'round';
+  ctx.strokeStyle = stroke;
+
+  if (skin.fills) {
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle   = skin.color;
+    for (const poly of skin.fills) {
+      ctx.beginPath();
+      ctx.moveTo(poly[0][0], poly[0][1]);
+      for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  for (const poly of skin.paths) {
+    ctx.beginPath();
+    ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 // ── Ship ──────────────────────────────────────────────────────────────────────
-const LELOCIDAD_DURATION = 5;   // segundos
-const LELOCIDAD_MULT     = 2;
-const LELOCIDAD_COOLDOWN = 10;  // segundos
+const VELOCIDAD_DURATION = 5;   // segundos
+const VELOCIDAD_MULT     = 2;
+const VELOCIDAD_COOLDOWN = 10;  // segundos
+
+const TRIPLE_DURATION = 5;    // segundos de triple disparo
+const TRIPLE_COOLDOWN = 10;   // segundos de enfriamiento
+const TRIPLE_SPACING = 9;     // px de separación lateral entre balas paralelas
 
 class Ship {
   constructor() { this.reset(); }
@@ -176,9 +280,11 @@ class Ship {
     this.thrusting         = false;
     this.invincible        = 3;
     this.shootCooldown     = 0;
-    this.lelocidadTimer    = 0;
-    this.lelocidadCooldown = 0;
+    this.velocidadTimer    = 0;
+    this.velocidadCooldown = 0;
     this.boostSource       = null;
+    this.tripleTimer       = 0;
+    this.tripleCooldown    = 0;
     this.dead              = false;
   }
 
@@ -186,13 +292,15 @@ class Ship {
     if (this.dead) return;
     if (this.invincible    > 0) this.invincible    -= dt;
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
-    if (this.lelocidadTimer    > 0) this.lelocidadTimer    = Math.max(0, this.lelocidadTimer - dt);
-    if (this.lelocidadCooldown > 0) this.lelocidadCooldown = Math.max(0, this.lelocidadCooldown - dt);
+    if (this.velocidadTimer    > 0) this.velocidadTimer    = Math.max(0, this.velocidadTimer - dt);
+    if (this.velocidadCooldown > 0) this.velocidadCooldown = Math.max(0, this.velocidadCooldown - dt);
+    if (this.tripleTimer    > 0) this.tripleTimer    = Math.max(0, this.tripleTimer - dt);
+    if (this.tripleCooldown > 0) this.tripleCooldown = Math.max(0, this.tripleCooldown - dt);
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
     const DRAG   = 0.987;
-    const thrust = THRUST * (this.lelocidadTimer > 0 ? LELOCIDAD_MULT : 1);
+    const thrust = THRUST * (this.velocidadTimer > 0 ? VELOCIDAD_MULT : 1);
 
     if (keys['ArrowLeft'])  this.angle -= ROT * dt;
     if (keys['ArrowRight']) this.angle += ROT * dt;
@@ -209,27 +317,38 @@ class Ship {
     this.y = wrap(this.y + this.vy * dt, H);
   }
 
-  activateLelocidad() {
-    if (this.dead || this.lelocidadTimer > 0 || this.lelocidadCooldown > 0) return false;
-    this.lelocidadTimer    = LELOCIDAD_DURATION;
-    this.lelocidadCooldown = LELOCIDAD_COOLDOWN;
-    this.boostSource       = 'lelocidad';
+  activateVelocidad() {
+    if (this.dead || this.velocidadTimer > 0 || this.velocidadCooldown > 0) return false;
+    this.velocidadTimer    = VELOCIDAD_DURATION;
+    this.velocidadCooldown = VELOCIDAD_COOLDOWN;
+    this.boostSource       = 'velocidad';
     return true;
   }
 
   applyVelocodad() {
-    this.lelocidadTimer    = LELOCIDAD_DURATION;
-    this.lelocidadCooldown = LELOCIDAD_COOLDOWN;
+    this.velocidadTimer    = VELOCIDAD_DURATION;
+    this.velocidadCooldown = VELOCIDAD_COOLDOWN;
     this.boostSource       = 'velocodad';
+  }
+
+  applyTriple() {
+    this.tripleTimer    = TRIPLE_DURATION;
+    this.tripleCooldown = TRIPLE_COOLDOWN;
   }
 
   tryShoot() {
     if (this.shootCooldown > 0 || this.dead) return [];
     this.shootCooldown = 0.2;
     const NOSE = 21;
-    const ox = this.x + Math.cos(this.angle) * NOSE;
-    const oy = this.y + Math.sin(this.angle) * NOSE;
-    return [new Bullet(ox, oy, this.angle)];
+    const noseX = this.x + Math.cos(this.angle) * NOSE;
+    const noseY = this.y + Math.sin(this.angle) * NOSE;
+    if (this.tripleTimer <= 0) return [new Bullet(noseX, noseY, this.angle)];
+
+    // Tres balas paralelas: mismo ángulo, desplazadas lateralmente.
+    const px = -Math.sin(this.angle);
+    const py =  Math.cos(this.angle);
+    return [-TRIPLE_SPACING, 0, TRIPLE_SPACING].map(offset =>
+      new Bullet(noseX + px * offset, noseY + py * offset, this.angle));
   }
 
   draw() {
@@ -237,21 +356,22 @@ class Ship {
     // Parpadeo durante invencibilidad de reaparición
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
+    const skin = currentSkin();
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    ctx.strokeStyle = this.lelocidadTimer > 0 ? '#66e0ff' : '#fff';
-    ctx.lineWidth   = 1.5;
-    ctx.lineJoin    = 'round';
 
-    // Silueta clásica: triángulo con muesca trasera
-    ctx.beginPath();
-    ctx.moveTo( 20,  0);   // nariz
-    ctx.lineTo(-12, -9);   // ala izquierda
-    ctx.lineTo( -7,  0);   // muesca trasera
-    ctx.lineTo(-12,  9);   // ala derecha
-    ctx.closePath();
-    ctx.stroke();
+    drawShipShape(skin, 1, this.velocidadTimer > 0 ? '#66e0ff' : skin.color);
+
+    // Tres puntos en la nariz mientras el triple shot está activo
+    if (this.tripleTimer > 0) {
+      ctx.fillStyle = '#ff3df2';
+      for (const dy of [-TRIPLE_SPACING, 0, TRIPLE_SPACING]) {
+        ctx.beginPath();
+        ctx.arc(21, dy, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
 
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
@@ -259,7 +379,9 @@ class Ship {
       ctx.moveTo(-8, -4);
       ctx.lineTo(-8 - rand(6, 14), 0);
       ctx.lineTo(-8,  4);
-      ctx.strokeStyle = 'rgba(255, 130, 0, 0.85)';
+      ctx.strokeStyle = skin.flame;
+      ctx.lineWidth   = 1.5;
+      ctx.lineJoin    = 'round';
       ctx.stroke();
     }
 
@@ -314,6 +436,53 @@ class Velocodad {
   }
 }
 
+// ── Power-up: triple shot ─────────────────────────────────────────────────────
+const TRIPLE_ITEM_TTL       = 10;  // segundos que permanece en pantalla
+const TRIPLE_ITEM_MIN_GAP   = 8;   // segundos mínimos entre apariciones
+const TRIPLE_ITEM_MAX_GAP   = 15;  // segundos máximos entre apariciones
+const TRIPLE_ITEM_MARGIN    = 40;  // separación de los bordes
+const TRIPLE_ITEM_SAFE_DIST = 100; // separación de la nave al aparecer
+
+class TripleShot {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.ttl = TRIPLE_ITEM_TTL;
+    this.rot = rand(0, Math.PI * 2);
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.ttl -= dt;
+    this.rot += 1.6 * dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.globalAlpha = this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0 ? 0.25 : 1;
+    ctx.strokeStyle = '#ff3df2';
+    ctx.fillStyle   = '#ff3df2';
+    ctx.lineWidth   = 2;
+    ctx.lineJoin    = 'round';
+    ctx.beginPath();
+    ctx.moveTo( 0, -14);
+    ctx.lineTo(14,   0);
+    ctx.lineTo( 0,  14);
+    ctx.lineTo(-14,  0);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('T', 0, 0);
+    ctx.restore();
+  }
+}
+
 // ── Partículas (explosión) ────────────────────────────────────────────────────
 class Particle {
   constructor(x, y) {
@@ -347,10 +516,10 @@ class Particle {
 }
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles, velocodad;
+let ship, bullets, asteroids, particles, velocodad, tripleItem;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
-let deadTimer, velocodadTimer, estrellaTimer;
+let deadTimer, velocodadTimer, estrellaTimer, tripleItemTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -376,6 +545,20 @@ function spawnVelocodad() {
 function resetVelocodad() {
   velocodad = null;
   velocodadTimer = rand(VELOCODAD_MIN_GAP, VELOCODAD_MAX_GAP);
+}
+
+function spawnTripleItem() {
+  let x, y;
+  do {
+    x = rand(TRIPLE_ITEM_MARGIN, W - TRIPLE_ITEM_MARGIN);
+    y = rand(TRIPLE_ITEM_MARGIN, H - TRIPLE_ITEM_MARGIN);
+  } while (Math.hypot(x - ship.x, y - ship.y) < TRIPLE_ITEM_SAFE_DIST);
+  tripleItem = new TripleShot(x, y);
+}
+
+function resetTripleItem() {
+  tripleItem = null;
+  tripleItemTimer = rand(TRIPLE_ITEM_MIN_GAP, TRIPLE_ITEM_MAX_GAP);
 }
 
 function spawnEstrella() {
@@ -418,6 +601,7 @@ function initGame() {
   state  = 'playing';
   spawnAsteroids(4);
   resetVelocodad();
+  resetTripleItem();
   resetEstrella();
 }
 
@@ -428,6 +612,7 @@ function nextLevel() {
   ship.reset();
   spawnAsteroids(3 + level);
   resetVelocodad();
+  resetTripleItem();
   resetEstrella();
 }
 
@@ -449,6 +634,9 @@ function killShip() {
 
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
+  // S cambia de skin en cualquier estado (se consume una sola vez por frame).
+  if (pressed('KeyS')) cycleSkin();
+
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
     particles.forEach(p => p.update(dt));
@@ -471,8 +659,8 @@ function update(dt) {
     bullets.push(...ship.tryShoot());
   }
 
-  // LELOCIDAD: duplica el empuje durante 5 segundos
-  if (pressed('KeyL')) ship.activateLelocidad();
+  // VELOCIDAD: duplica el empuje durante 5 segundos
+  if (pressed('KeyL')) ship.activateVelocidad();
 
   ship.update(dt);
 
@@ -489,6 +677,21 @@ function update(dt) {
   } else {
     velocodadTimer -= dt;
     if (velocodadTimer <= 0) spawnVelocodad();
+  }
+
+  // Power-up triple shot: se recoge al chocar con la nave
+  if (tripleItem) {
+    tripleItem.update(dt);
+    if (tripleItem.dead) {
+      resetTripleItem();
+    } else if (dist(ship, tripleItem) < ship.radius + tripleItem.radius) {
+      explode(tripleItem.x, tripleItem.y, 8);
+      ship.applyTriple();
+      resetTripleItem();
+    }
+  } else {
+    tripleItemTimer -= dt;
+    if (tripleItemTimer <= 0) spawnTripleItem();
   }
 
   // Estrella fugaz: cruza la pantalla muy rápido y se apaga sola
@@ -540,17 +743,38 @@ function drawLifeIcon(x, y) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-Math.PI / 2);
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth   = 1.2;
-  ctx.lineJoin    = 'round';
-  ctx.beginPath();
-  ctx.moveTo( 9,  0);
-  ctx.lineTo(-6, -5);
-  ctx.lineTo(-3,  0);
-  ctx.lineTo(-6,  5);
-  ctx.closePath();
-  ctx.stroke();
+  drawShipShape(currentSkin(), 0.55);
   ctx.restore();
+}
+
+function drawTripleBar() {
+  const x = 14, y = 68, w = 120, h = 8;
+  const activo = ship.tripleTimer > 0;
+  const enfriamiento = !activo && ship.tripleCooldown > 0;
+
+  ctx.textAlign = 'left';
+  ctx.font = '12px monospace';
+  ctx.fillStyle = activo ? '#ff3df2' : 'rgba(255,255,255,0.55)';
+  ctx.fillText(activo ? `TRIPLE SHOT ${ship.tripleTimer.toFixed(1)}s`
+    : enfriamiento ? `TRIPLE RECARGANDO ${Math.ceil(ship.tripleCooldown)}s`
+    : 'TRIPLE LISTO', x, y);
+
+  const barY = y + 6;
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.fillRect(x, barY, w, h);
+
+  // El cooldown corre desde la activación: tras los 5 s activos solo queda
+  // TRIPLE_COOLDOWN - TRIPLE_DURATION de espera. Así la barra no salta.
+  const espera = TRIPLE_COOLDOWN - TRIPLE_DURATION;
+  const ratio = activo ? ship.tripleTimer / TRIPLE_DURATION
+    : enfriamiento ? 1 - ship.tripleCooldown / espera
+    : 0;
+  ctx.fillStyle = activo ? '#ff3df2' : 'rgba(255,255,255,0.45)';
+  ctx.fillRect(x, barY, w * Math.max(0, Math.min(1, ratio)), h);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, barY + 0.5, w, h);
 }
 
 function drawHUD() {
@@ -561,16 +785,16 @@ function drawHUD() {
   ctx.fillText(`SCORE  ${score}`, 14, 26);
 
   if (state === 'playing') {
-    if (ship.lelocidadTimer > 0) {
+    if (ship.velocidadTimer > 0) {
       const fromItem = ship.boostSource === 'velocodad';
       ctx.fillStyle = fromItem ? '#ff3df2' : '#66e0ff';
-      ctx.fillText(`${fromItem ? 'VELOCODAD' : 'LELOCIDAD'} ${ship.lelocidadTimer.toFixed(1)}s`, 14, 46);
-    } else if (ship.lelocidadCooldown > 0) {
+      ctx.fillText(`${fromItem ? 'VELOCODAD' : 'VELOCIDAD'} ${ship.velocidadTimer.toFixed(1)}s`, 14, 46);
+    } else if (ship.velocidadCooldown > 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillText(`LELOCIDAD ${Math.ceil(ship.lelocidadCooldown)}s`, 14, 46);
+      ctx.fillText(`VELOCIDAD ${Math.ceil(ship.velocidadCooldown)}s`, 14, 46);
     } else {
       ctx.fillStyle = '#7CFC00';
-      ctx.fillText('LELOCIDAD [L] LISTO', 14, 46);
+      ctx.fillText('VELOCIDAD [L] LISTO', 14, 46);
     }
     ctx.fillStyle = '#fff';
   }
@@ -581,6 +805,11 @@ function drawHUD() {
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
 
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.fillText(`NAVE: ${currentSkin().name}  [S]`, 14, H - 14);
+
+  drawTripleBar();
 }
 
 function drawOverlay(title, sub) {
@@ -601,12 +830,13 @@ function draw() {
   asteroids.forEach(a => a.draw());
   bullets.forEach(b => b.draw());
   if (velocodad) velocodad.draw();
+  if (tripleItem) tripleItem.draw();
   ship.draw();
 
   drawHUD();
 
   if (state === 'gameover')
-    drawOverlay('GAME OVER', `PUNTAJE: ${score}   —   ESPACIO PARA REINICIAR`);
+    drawOverlay('GAME OVER', `PUNTAJE: ${score}   —   ESPACIO PARA REINICIAR   —   S: CAMBIAR NAVE`);
 }
 
 // ── Loop principal ────────────────────────────────────────────────────────────
