@@ -57,6 +57,34 @@ class Bullet {
   }
 }
 
+// ── Proyectil enemigo ─────────────────────────────────────────────────────────
+class EnemyBullet {
+  constructor(x, y, angle) {
+    this.x = x;
+    this.y = y;
+    const SPEED = 210;
+    this.vx = Math.cos(angle) * SPEED;
+    this.vy = Math.sin(angle) * SPEED;
+    this.ttl = 3;
+    this.radius = 3;
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    ctx.fillStyle = '#ff5a4d';
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 // ── Asteroid ──────────────────────────────────────────────────────────────────
 const RADII  = [0, 16, 30, 50];   // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
@@ -158,10 +186,91 @@ class Asteroid {
   }
 }
 
+// ── Caza enemiga ──────────────────────────────────────────────────────────────
+const CAZA_RADIUS     = 14;
+const CAZA_SPEED      = 95;
+const CAZA_TTL        = 9;    // segundos antes de retirarse
+const CAZA_POINTS     = 150;
+const CAZA_SHOOT_GAP  = 1.3;  // segundos entre disparos
+const CAZA_MAX_ALIVE  = 2;    // como máximo simultáneas
+const CAZA_MIN_GAP    = 12;   // segundos mínimos entre apariciones
+const CAZA_MAX_GAP    = 18;   // segundos máximos entre apariciones
+const CAZA_SAFE_DIST  = 170;  // separación de la nave al aparecer
+
+class Caza {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    const angle = rand(0, Math.PI * 2);
+    const speed = CAZA_SPEED * rand(0.8, 1.2);
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.radius = CAZA_RADIUS;
+    this.ttl = CAZA_TTL;
+    this.shootTimer = rand(0.5, CAZA_SHOOT_GAP);
+    this.rot = angle;
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.ttl -= dt;
+    if (this.ttl <= 0) this.dead = true;
+    if (this.dead || ship.dead || state !== 'playing') return [];
+
+    // Persecución usando la distancia corta del espacio envolvente
+    let dx = ship.x - this.x;
+    let dy = ship.y - this.y;
+    if (dx >  W / 2) dx -= W; else if (dx < -W / 2) dx += W;
+    if (dy >  H / 2) dy -= H; else if (dy < -H / 2) dy += H;
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d;
+    const uy = dy / d;
+
+    const steer = Math.min(1, 2 * dt);
+    this.vx += (ux * CAZA_SPEED - this.vx) * steer;
+    this.vy += (uy * CAZA_SPEED - this.vy) * steer;
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.rot = Math.atan2(this.vy, this.vx);
+
+    this.shootTimer -= dt;
+    if (this.shootTimer > 0) return [];
+    this.shootTimer = CAZA_SHOOT_GAP;
+    const nose = this.radius;
+    return [new EnemyBullet(
+      this.x + Math.cos(this.rot) * nose,
+      this.y + Math.sin(this.rot) * nose,
+      this.rot
+    )];
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.globalAlpha = this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0 ? 0.35 : 1;
+    ctx.strokeStyle = '#ff6b5e';
+    ctx.fillStyle   = 'rgba(255, 107, 94, 0.18)';
+    ctx.lineWidth   = 1.5;
+    ctx.lineJoin    = 'round';
+    ctx.beginPath();
+    ctx.moveTo( 14,   0);   // nariz
+    ctx.lineTo(-10, -10);
+    ctx.lineTo( -5,   0);
+    ctx.lineTo(-10,  10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 // ── Ship ──────────────────────────────────────────────────────────────────────
 const LELOCIDAD_DURATION = 5;   // segundos
 const LELOCIDAD_MULT     = 2;
 const LELOCIDAD_COOLDOWN = 10;  // segundos
+const ESCUDO_DURATION    = 6;   // segundos de protección
+const ESCUDO_RADIUS      = 22;  // radio del anillo alrededor de la nave
 
 class Ship {
   constructor() { this.reset(); }
@@ -179,6 +288,7 @@ class Ship {
     this.lelocidadTimer    = 0;
     this.lelocidadCooldown = 0;
     this.boostSource       = null;
+    this.shieldTimer       = 0;
     this.dead              = false;
   }
 
@@ -188,6 +298,7 @@ class Ship {
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
     if (this.lelocidadTimer    > 0) this.lelocidadTimer    = Math.max(0, this.lelocidadTimer - dt);
     if (this.lelocidadCooldown > 0) this.lelocidadCooldown = Math.max(0, this.lelocidadCooldown - dt);
+    if (this.shieldTimer       > 0) this.shieldTimer       = Math.max(0, this.shieldTimer - dt);
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
@@ -223,6 +334,10 @@ class Ship {
     this.boostSource       = 'velocodad';
   }
 
+  applyEscudo() {
+    this.shieldTimer = ESCUDO_DURATION;
+  }
+
   tryShoot() {
     if (this.shootCooldown > 0 || this.dead) return [];
     this.shootCooldown = 0.2;
@@ -252,6 +367,20 @@ class Ship {
     ctx.lineTo(-12,  9);   // ala derecha
     ctx.closePath();
     ctx.stroke();
+
+    // Anillo del escudo
+    if (this.shieldTimer > 0) {
+      const alpha = 0.55 + 0.25 * Math.sin(this.shieldTimer * 8);
+      ctx.save();
+      ctx.strokeStyle = `rgba(0, 229, 255, ${alpha.toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -this.shieldTimer * 24;
+      ctx.beginPath();
+      ctx.arc(0, 0, ESCUDO_RADIUS, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
@@ -314,6 +443,50 @@ class Velocodad {
   }
 }
 
+// ── Power-up: escudo ──────────────────────────────────────────────────────────
+const ESCUDO_ITEM_TTL  = 10;  // segundos que permanece en pantalla
+const ESCUDO_MIN_GAP   = 12;  // segundos mínimos entre apariciones
+const ESCUDO_MAX_GAP   = 20;  // segundos máximos entre apariciones
+const ESCUDO_SAFE_DIST = 100; // separación de la nave al aparecer
+
+class Escudo {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.radius = 14;
+    this.ttl = ESCUDO_ITEM_TTL;
+    this.rot = 0;
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.ttl -= dt;
+    this.rot += 1.2 * dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  draw() {
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.rotate(this.rot);
+    ctx.globalAlpha = this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0 ? 0.25 : 1;
+    ctx.strokeStyle = '#00e5ff';
+    ctx.fillStyle   = '#00e5ff';
+    ctx.lineWidth   = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 13, -Math.PI * 0.75, Math.PI * 0.75);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('E', 0, 0);
+    ctx.restore();
+  }
+}
+
 // ── Partículas (explosión) ────────────────────────────────────────────────────
 class Particle {
   constructor(x, y) {
@@ -347,10 +520,10 @@ class Particle {
 }
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles, velocodad;
+let ship, bullets, asteroids, particles, velocodad, escudoItem, cazas, enemyBullets;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
-let deadTimer, velocodadTimer, estrellaTimer;
+let deadTimer, velocodadTimer, estrellaTimer, cazaTimer, escudoTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -407,28 +580,71 @@ function resetEstrella() {
   estrellaTimer = rand(ESTRELLA_MIN_GAP, ESTRELLA_MAX_GAP);
 }
 
+function spawnEscudo() {
+  let x, y;
+  do {
+    x = rand(VELOCODAD_MARGIN, W - VELOCODAD_MARGIN);
+    y = rand(VELOCODAD_MARGIN, H - VELOCODAD_MARGIN);
+  } while (dist({ x, y }, ship) < ESCUDO_SAFE_DIST);
+  escudoItem = new Escudo(x, y);
+}
+
+function resetEscudoItem() {
+  escudoItem = null;
+  escudoTimer = rand(ESCUDO_MIN_GAP, ESCUDO_MAX_GAP);
+}
+
+function spawnCaza() {
+  for (let intento = 0; intento < 10; intento++) {
+    const lado = randInt(0, 3);
+    const x = lado === 0 ? ESTRELLA_MARGIN
+            : lado === 1 ? W - ESTRELLA_MARGIN
+            : rand(ESTRELLA_MARGIN, W - ESTRELLA_MARGIN);
+    const y = lado === 2 ? ESTRELLA_MARGIN
+            : lado === 3 ? H - ESTRELLA_MARGIN
+            : rand(ESTRELLA_MARGIN, H - ESTRELLA_MARGIN);
+
+    if (dist({ x, y }, ship) >= CAZA_SAFE_DIST) {
+      cazas.push(new Caza(x, y));
+      return;
+    }
+  }
+}
+
+function resetCazaTimer() {
+  cazaTimer = rand(CAZA_MIN_GAP, CAZA_MAX_GAP);
+}
+
 function initGame() {
-  ship          = new Ship();
-  bullets   = [];
-  asteroids = [];
-  particles = [];
+  ship         = new Ship();
+  bullets      = [];
+  asteroids    = [];
+  particles    = [];
+  cazas        = [];
+  enemyBullets = [];
   score  = 0;
   lives  = 3;
   level  = 1;
   state  = 'playing';
   spawnAsteroids(4);
   resetVelocodad();
+  resetEscudoItem();
   resetEstrella();
+  resetCazaTimer();
 }
 
 function nextLevel() {
   level++;
-  bullets   = [];
-  particles = [];
+  bullets      = [];
+  particles    = [];
+  cazas        = [];
+  enemyBullets = [];
   ship.reset();
   spawnAsteroids(3 + level);
   resetVelocodad();
+  resetEscudoItem();
   resetEstrella();
+  resetCazaTimer();
 }
 
 function explode(x, y, count = 8) {
@@ -447,12 +663,20 @@ function killShip() {
   }
 }
 
+function updateEnemies(dt) {
+  for (const c of cazas) enemyBullets.push(...c.update(dt));
+  cazas = cazas.filter(c => !c.dead);
+  enemyBullets.forEach(b => b.update(dt));
+  enemyBullets = enemyBullets.filter(b => !b.dead);
+}
+
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
+    updateEnemies(dt);
     return;
   }
 
@@ -462,6 +686,7 @@ function update(dt) {
     particles = particles.filter(p => !p.dead);
     asteroids.forEach(a => a.update(dt));
     asteroids = asteroids.filter(a => !a.dead);
+    updateEnemies(dt);
     if (deadTimer <= 0) { state = 'playing'; ship.reset(); }
     return;
   }
@@ -491,6 +716,21 @@ function update(dt) {
     if (velocodadTimer <= 0) spawnVelocodad();
   }
 
+  // Power-up escudo: al recogerlo protege durante unos segundos
+  if (escudoItem) {
+    escudoItem.update(dt);
+    if (escudoItem.dead) {
+      resetEscudoItem();
+    } else if (dist(ship, escudoItem) < ship.radius + escudoItem.radius) {
+      explode(escudoItem.x, escudoItem.y, 8);
+      ship.applyEscudo();
+      resetEscudoItem();
+    }
+  } else {
+    escudoTimer -= dt;
+    if (escudoTimer <= 0) spawnEscudo();
+  }
+
   // Estrella fugaz: cruza la pantalla muy rápido y se apaga sola
   estrellaTimer -= dt;
   if (estrellaTimer <= 0) {
@@ -498,9 +738,17 @@ function update(dt) {
     resetEstrella();
   }
 
+  // Cazas enemigos: aparecen periódicamente y disparan hacia la nave
+  cazaTimer -= dt;
+  if (cazaTimer <= 0) {
+    if (cazas.length < CAZA_MAX_ALIVE) spawnCaza();
+    resetCazaTimer();
+  }
+
   bullets.forEach(b => b.update(dt));
   asteroids.forEach(a => a.update(dt));
   particles.forEach(p => p.update(dt));
+  updateEnemies(dt);
 
   bullets   = bullets.filter(b => !b.dead);
   particles = particles.filter(p => !p.dead);
@@ -521,12 +769,62 @@ function update(dt) {
   asteroids = asteroids.filter(a => !a.dead).concat(newAsteroids);
   bullets   = bullets.filter(b => !b.dead);
 
-  // Nave vs asteroide
-  if (ship.invincible <= 0) {
+  // Bala vs caza
+  for (const b of bullets) {
+    for (const c of cazas) {
+      if (!c.dead && !b.dead && dist(b, c) < c.radius) {
+        b.dead = true;
+        c.dead = true;
+        score += CAZA_POINTS;
+        explode(c.x, c.y, 10);
+      }
+    }
+  }
+  cazas   = cazas.filter(c => !c.dead);
+  bullets = bullets.filter(b => !b.dead);
+
+  // Proyectil enemigo vs nave (el escudo lo absorbe)
+  for (const b of enemyBullets) {
+    if (b.dead || dist(ship, b) >= ship.radius + b.radius) continue;
+    b.dead = true;
+    if (ship.shieldTimer > 0) {
+      explode(b.x, b.y, 4);
+    } else if (ship.invincible <= 0) {
+      killShip();
+      break;
+    }
+  }
+  enemyBullets = enemyBullets.filter(b => !b.dead);
+
+  // Nave vs asteroide / caza (el escudo los destruye sin quitar vida)
+  if (ship.shieldTimer > 0) {
+    for (const a of asteroids) {
+      if (!a.dead && dist(ship, a) < ship.radius + a.radius * 0.82) {
+        a.dead = true;
+        explode(a.x, a.y, a.size * 5);
+      }
+    }
+    for (const c of cazas) {
+      if (!c.dead && dist(ship, c) < ship.radius + c.radius) {
+        c.dead = true;
+        explode(c.x, c.y, 10);
+      }
+    }
+    asteroids = asteroids.filter(a => !a.dead);
+    cazas     = cazas.filter(c => !c.dead);
+  } else if (ship.invincible <= 0 && !ship.dead) {
     for (const a of asteroids) {
       if (dist(ship, a) < ship.radius + a.radius * 0.82) {
         killShip();
         break;
+      }
+    }
+    if (!ship.dead) {
+      for (const c of cazas) {
+        if (dist(ship, c) < ship.radius + c.radius) {
+          killShip();
+          break;
+        }
       }
     }
   }
@@ -572,6 +870,10 @@ function drawHUD() {
       ctx.fillStyle = '#7CFC00';
       ctx.fillText('LELOCIDAD [L] LISTO', 14, 46);
     }
+    if (ship.shieldTimer > 0) {
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillText(`ESCUDO ${ship.shieldTimer.toFixed(1)}s`, 14, 66);
+    }
     ctx.fillStyle = '#fff';
   }
 
@@ -599,8 +901,11 @@ function draw() {
 
   particles.forEach(p => p.draw());
   asteroids.forEach(a => a.draw());
+  cazas.forEach(c => c.draw());
   bullets.forEach(b => b.draw());
+  enemyBullets.forEach(b => b.draw());
   if (velocodad) velocodad.draw();
+  if (escudoItem) escudoItem.draw();
   ship.draw();
 
   drawHUD();
