@@ -4,7 +4,7 @@ Clon del clásico arcade **Asteroids** implementado en canvas HTML5 puro, sin de
 
 ## Descripción
 
-Nave espacial en un campo de asteroides con envolvimiento de bordes (el espacio es toroidal). Destruye asteroides para sumar puntos: los grandes se parten en medianos, los medianos en pequeños. Incluye los power-ups **velocidad** (tecla `L`) y **velocodad** (ítem aleatorio), que duplican la velocidad de la nave durante 5 segundos; el **triple shot** (ítem con letra `T`), que hace que cada disparo suelte tres balas a la vez durante 5 segundos; y una **estrella fugaz** que aparece periódicamente desde un borde.
+Nave espacial en un campo de asteroides con envolvimiento de bordes (el espacio es toroidal). Destruye asteroides para sumar puntos: los grandes se parten en medianos, los medianos en pequeños. Incluye los power-ups **velocidad** (tecla `L`) y **velocodad** (ítem aleatorio), que duplican la velocidad de la nave durante 5 segundos; el **triple shot** (ítem con letra `T`), que hace que cada disparo suelte tres balas a la vez durante 5 segundos; un **escudo** que protege de impactos; una **estrella fugaz** que aparece periódicamente desde un borde; y **cazas enemigos** que persiguen y disparan a la nave.
 
 ## Tecnologías
 
@@ -39,6 +39,7 @@ Luego visita `http://localhost:3000`.
 | Grande    | 20     |
 | Mediano   | 50     |
 | Pequeño   | 100    |
+| Caza      | 150    |
 
 ## Características
 
@@ -49,4 +50,6 @@ Luego visita `http://localhost:3000`.
 - **Triple shot**: aparece como ítem aleatorio cada 8–15 segundos (rombo magenta con la letra `T`); al recogerlo, cada disparo suelta tres balas paralelas en fila durante 5 segundos. Una barra en la esquina superior izquierda muestra cuánto queda y cuándo vuelve a estar listo
 - Ítem **velocodad**: aparece aleatoriamente cada 8–15 segundos (máximo uno a la vez); al recogerlo duplica la velocidad durante 5 segundos
 - **Estrella fugaz**: aparece cada 12–20 segundos desde uno de los bordes, viaja 3 veces más rápido que un asteroide pequeño y se desvanece a los 5 segundos; al destruirla suma 100 puntos y no se fragmenta
+- **Cazas enemigos**: aparecen cada 12–18 segundos (máximo 2 a la vez), persiguen a la nave y le disparan proyectiles rojos; al destruirlas suman 150 puntos
+- **Ítem escudo**: aparece cada 12–20 segundos; al recogerlo protege durante 6 segundos de proyectiles enemigos, asteroides y cazas (los destruye al contacto sin quitar vidas)
 - **Skins de nave**: 4 apariencias vectoriales (clásica, flecha, delta y fantasma). Pulsa `S` para cambiar en cualquier momento; la elección se guarda para la próxima partida
