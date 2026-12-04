@@ -266,8 +266,8 @@ class Caza {
 }
 
 // ── Skins de la nave ──────────────────────────────────────────────────────────
-// Todas mantienen la nariz en x ≈ 20 y un tamaño parecido al original, para no
-// cambiar la colisión (ship.radius) ni el origen de las balas (NOSE).
+// Las skins base mantienen la nariz en x ≈ 20 y un tamaño parecido al original.
+// GIGANTE usa scale 2: duplica la colisión, el origen de las balas y los puntos.
 const SKINS = [
   {
     name: 'CLÁSICA',
@@ -296,6 +296,14 @@ const SKINS = [
     paths: [[[20, 0], [-6, -8], [-13, -8], [-8, 0], [-13, 8], [-6, 8]]],
     fills: [[[20, 0], [-6, -8], [-8, 0], [-6, 8]]],
   },
+  {
+    name: 'GIGANTE',
+    color: '#b45cff',
+    flame: 'rgba(180, 92, 255, 0.85)',
+    scale: 2,
+    scoreMult: 2,
+    paths: [[[20, 0], [-12, -9], [-7, 0], [-12, 9]]],
+  },
 ];
 
 const SKIN_KEY = 'asteroids.skin';
@@ -320,10 +328,13 @@ function saveSkinIndex() {
 }
 
 function currentSkin() { return SKINS[skinIndex]; }
+function currentSkinScale() { return currentSkin().scale || 1; }
+function scoreMultiplier() { return currentSkin().scoreMult || 1; }
 
 function cycleSkin() {
   skinIndex = wrap(skinIndex + 1, SKINS.length);
   saveSkinIndex();
+  if (ship) ship.radius = 12 * currentSkinScale();
 }
 
 // Dibuja la silueta con el ctx ya trasladado y rotado. `stroke` permite
@@ -385,7 +396,7 @@ class Ship {
     this.angle  = -Math.PI / 2;
     this.vx     = 0;
     this.vy     = 0;
-    this.radius = 12;
+    this.radius = 12 * currentSkinScale();
     this.thrusting         = false;
     this.invincible        = 3;
     this.shootCooldown     = 0;
@@ -454,7 +465,7 @@ class Ship {
   tryShoot() {
     if (this.shootCooldown > 0 || this.dead) return [];
     this.shootCooldown = 0.2;
-    const NOSE = 21;
+    const NOSE = 21 * currentSkinScale();
     const noseX = this.x + Math.cos(this.angle) * NOSE;
     const noseY = this.y + Math.sin(this.angle) * NOSE;
     if (this.tripleTimer <= 0) return [new Bullet(noseX, noseY, this.angle)];
@@ -472,18 +483,19 @@ class Ship {
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
     const skin = currentSkin();
+    const scale = skin.scale || 1;
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
 
-    drawShipShape(skin, 1, this.velocidadTimer > 0 ? '#66e0ff' : skin.color);
+    drawShipShape(skin, scale, this.velocidadTimer > 0 ? '#66e0ff' : skin.color);
 
     // Tres puntos en la nariz mientras el triple shot está activo
     if (this.tripleTimer > 0) {
       ctx.fillStyle = '#ff3df2';
       for (const dy of [-TRIPLE_SPACING, 0, TRIPLE_SPACING]) {
         ctx.beginPath();
-        ctx.arc(21, dy, 1.6, 0, Math.PI * 2);
+        ctx.arc(21 * scale, dy * scale, 1.6 * scale, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -505,11 +517,11 @@ class Ship {
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
       ctx.beginPath();
-      ctx.moveTo(-8, -4);
-      ctx.lineTo(-8 - rand(6, 14), 0);
-      ctx.lineTo(-8,  4);
+      ctx.moveTo(-8 * scale, -4 * scale);
+      ctx.lineTo(-8 * scale - rand(6, 14) * scale, 0);
+      ctx.lineTo(-8 * scale,  4 * scale);
       ctx.strokeStyle = skin.flame;
-      ctx.lineWidth   = 1.5;
+      ctx.lineWidth   = 1.5 * scale;
       ctx.lineJoin    = 'round';
       ctx.stroke();
     }
@@ -963,7 +975,7 @@ function update(dt) {
       if (!a.dead && !b.dead && dist(b, a) < a.radius) {
         b.dead = true;
         a.dead = true;
-        score += POINTS[a.size];
+        score += POINTS[a.size] * scoreMultiplier();
         explode(a.x, a.y, a.size * 5);
         newAsteroids.push(...a.split());
       }
@@ -978,7 +990,7 @@ function update(dt) {
       if (!c.dead && !b.dead && dist(b, c) < c.radius) {
         b.dead = true;
         c.dead = true;
-        score += CAZA_POINTS;
+        score += CAZA_POINTS * scoreMultiplier();
         explode(c.x, c.y, 10);
       }
     }
@@ -1109,7 +1121,8 @@ function drawHUD() {
 
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.fillText(`NAVE: ${currentSkin().name}  [S]`, 14, H - 14);
+  const mult = scoreMultiplier();
+  ctx.fillText(`NAVE: ${currentSkin().name}${mult > 1 ? `  PUNTOS x${mult}` : ''}  [S]`, 14, H - 14);
 
   drawTripleBar();
 }
