@@ -1,0 +1,41 @@
+name: Proponer una mejora
+description: Una idea o funcionalidad nueva para el juego.
+title: "[Mejora]: "
+labels: ["tipo: mejora"]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Las ideas son bienvenidas. Describe el problema antes que la solución: ayuda a entender el porqué.
+
+    - type: textarea
+      id: problema
+      attributes:
+          label: ¿Qué problema o necesidad resuelve?
+          description: "Ejemplo: no hay forma de saber cuál es la mejor puntuación de la sesión."
+      validations:
+          required: true
+
+    - type: textarea
+      id: propuesta
+      attributes:
+          label: Propuesta
+          description: ¿Cómo te gustaría que funcionara?
+      validations:
+          required: true
+
+    - type: textarea
+      id: alternativas
+      attributes:
+          label: Alternativas consideradas
+          description: Otras formas de resolverlo o ejemplos de otros juegos.
+      validations:
+          required: false
+
+    - type: textarea
+      id: contexto
+      attributes:
+          label: Contexto adicional
+          description: Capturas, bocetos o cualquier detalle que ayude.
+      validations:
+          required: false

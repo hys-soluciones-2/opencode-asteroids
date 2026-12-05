@@ -1,0 +1,33 @@
+name: Hacer una pregunta
+description: Dudas sobre cómo jugar, cómo está hecho el juego o cómo contribuir.
+title: "[Pregunta]: "
+labels: ["tipo: pregunta"]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Antes de preguntar, revisa el [README](https://github.com/hys-soluciones-2/opencode-asteroids/blob/main/README.md) y los issues existentes.
+
+    - type: textarea
+      id: pregunta
+      attributes:
+          label: Tu pregunta
+          description: Sé lo más concreto posible.
+      validations:
+          required: true
+
+    - type: textarea
+      id: contexto
+      attributes:
+          label: Contexto
+          description: Qué estabas intentando hacer, qué esperabas y qué obtuviste.
+      validations:
+          required: false
+
+    - type: textarea
+      id: intentos
+      attributes:
+          label: ¿Qué has probado ya?
+          description: Navegador, versión del juego, pasos que seguiste.
+      validations:
+          required: false

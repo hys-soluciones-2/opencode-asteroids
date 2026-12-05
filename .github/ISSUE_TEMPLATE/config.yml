@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+    - name: Documentación del proyecto
+      url: https://github.com/hys-soluciones-2/opencode-asteroids/blob/main/README.md
+      about: Cómo jugar, controles y cómo ejecutar el juego en local.
+    - name: Código del juego
+      url: https://github.com/hys-soluciones-2/opencode-asteroids/blob/main/game.js
+      about: Revisa la implementación actual antes de reportar o proponer cambios.

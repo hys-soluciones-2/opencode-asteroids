@@ -1,0 +1,337 @@
+name: Formatear issue
+
+on:
+    issues:
+        types: [opened]
+    workflow_dispatch:
+        inputs:
+            issue_number:
+                description: Número del issue a formatear (sólo para pruebas manuales)
+                required: true
+                type: number
+            dry_run:
+                description: Simular sin modificar el issue
+                required: false
+                type: boolean
+                default: true
+
+permissions:
+    issues: write
+    contents: read
+
+concurrency:
+    group: issue-triage-${{ github.event.issue.number || inputs.issue_number }}
+    cancel-in-progress: false
+
+jobs:
+    triage:
+        if: github.event_name == 'workflow_dispatch' || github.event.issue.user.type != 'Bot'
+        runs-on: ubuntu-latest
+        steps:
+            - name: Formatear y etiquetar
+              uses: actions/github-script@v7
+              with:
+                  script: |
+                      const MARKER = '<!-- issue-triage:auto -->';
+                      const dryRun = core.getInput('dry_run') === 'true';
+                      const manualNumber = Number(core.getInput('issue_number') || 0) || null;
+                      const { owner, repo } = context.repo;
+
+                      const issue = manualNumber
+                        ? (await github.rest.issues.get({ owner, repo, issue_number: manualNumber })).data
+                        : context.payload.issue;
+
+                      if (!issue) {
+                        core.notice('No hay issue en el evento; nada que hacer.');
+                        return;
+                      }
+                      if (issue.user && issue.user.type === 'Bot') {
+                        core.notice('El issue lo creó un bot; se omite.');
+                        return;
+                      }
+
+                      const original = issue.body || '';
+
+                      if (original.includes(MARKER)) {
+                        core.notice(`El issue #${issue.number} ya está formateado; no se toca de nuevo.`);
+                        return;
+                      }
+
+                      // Normaliza para comparar sin acentos ni mayúsculas.
+                      const norm = (value) => String(value || '')
+                        .toLowerCase()
+                        .normalize('NFD')
+                        .replace(/[\u0300-\u036f]/g, '')
+                        .replace(/\s+/g, ' ');
+
+                      // Las cabeceras de plantilla ("### Pasos para reproducir") no cuentan
+                      // como contenido: se eliminan antes de analizar señales.
+                      const withoutHeadings = original
+                        .split('\n')
+                        .filter((line) => !/^\s*#{1,6}\s/.test(line))
+                        .join('\n');
+
+                      const probe = norm(withoutHeadings);
+                      const text = norm(`${issue.title || ''} ${withoutHeadings}`);
+
+                      const CATALOG = {
+                        'tipo: bug': { color: 'd73a4a', description: 'Algo no funciona como se espera' },
+                        'tipo: mejora': { color: 'a2eeef', description: 'Petición de funcionalidad o mejora' },
+                        'tipo: documentacion': { color: '0075ca', description: 'Documentación incompleta o incorrecta' },
+                        'tipo: pregunta': { color: 'd876e3', description: 'Duda o consulta de uso' },
+                        'tipo: rendimiento': { color: 'fbca04', description: 'FPS, lag o tirones' },
+                        'area: gameplay': { color: '1d76db', description: 'Bucle de juego, asteroides, colisiones, niveles' },
+                        'area: controles': { color: '5319e7', description: 'Teclado, movimiento y disparo' },
+                        'area: power-ups': { color: 'f9d0c4', description: 'Velocidad, triple disparo, escudo' },
+                        'area: enemigos': { color: 'e99695', description: 'Cazas, disparos enemigos y estrella fugaz' },
+                        'area: skins': { color: 'c5def5', description: 'Apariencia de la nave y multiplicadores' },
+                        'area: puntaje': { color: 'fef2c0', description: 'Puntos, récord, niveles y multiplicador' },
+                        'area: ui': { color: 'd4c5f9', description: 'HUD, menús, overlays y textos en pantalla' },
+                        'prioridad: alta': { color: 'b60205', description: 'Impide jugar o pierde datos' },
+                        'prioridad: media': { color: 'fbca04', description: 'Molesto pero se puede seguir jugando' },
+                        'prioridad: baja': { color: '0e8a16', description: 'Detalle estético o sugerencia' },
+                        'necesita-informacion': { color: 'd93f0b', description: 'Falta contexto para poder reproducirlo' },
+                        'triage': { color: 'ededed', description: 'Pendiente de clasificar por una persona' },
+                      };
+
+                      const hits = (patterns, haystack) => patterns.filter((re) => re.test(haystack)).length;
+
+                      const TYPE_RULES = [
+                        {
+                          label: 'tipo: bug',
+                          patterns: [/\bbug\b/, /\berror(es)?\b/, /\bfall(a|o|os|as)\b/, /no funciona/, /no anda/,
+                            /no carga/, /se cierra/, /se congela/, /congelad/, /pantalla negra/, /\bcrash\b/,
+                            /excepcion/, /no responde/, /se rompe/, /\broto\b/, /\bglitch\b/, /no dispara/,
+                            /no aparece/, /no se ve/, /no cambia/, /desaparece/],
+                        },
+                        {
+                          label: 'tipo: rendimiento',
+                          patterns: [/\blag\b/, /\bfps\b/, /\blent(o|a|os|as)\b/, /tirones?/, /rendimiento/,
+                            /performance/, /stutter/],
+                        },
+                        {
+                          label: 'tipo: documentacion',
+                          patterns: [/readme/, /documentacion/, /\bdocs?\b/, /instrucciones/, /ortografia/, /\btypo\b/],
+                        },
+                        {
+                          label: 'tipo: pregunta',
+                          patterns: [/pregunta/, /\bduda/, /como (se|puedo|hago)/, /\bquestion\b/,
+                            /\bhow (do|to)\b/, /ayuda con/],
+                        },
+                        {
+                          label: 'tipo: mejora',
+                          patterns: [/mejora/, /sugerencia/, /estaria bueno/, /seria bueno/,
+                            /podria(n)? (agregar|anadir|poner)/, /me gustaria/, /\bfeature\b/, /enhancement/, /\bidea\b/],
+                        },
+                      ];
+
+                      const AREA_RULES = [
+                        { label: 'area: controles', patterns: [/tecla/, /control/, /flecha/, /espacio/, /disparo/,
+                          /rotacion/, /movimiento/, /\binput\b/, /teclado/, /no responde al/] },
+                        { label: 'area: power-ups', patterns: [/power ?up/, /\bvelocidad\b/, /\btriple\b/, /escudo/,
+                          /\bitem\b/, /mejora temporal/] },
+                        { label: 'area: enemigos', patterns: [/\bcaza\b/, /enemig/, /estrella/] },
+                        { label: 'area: skins', patterns: [/\bskin/, /morada/, /gigante/, /apariencia/, /\bcolor(es)?\b/] },
+                        { label: 'area: puntaje', patterns: [/puntaje/, /puntos/, /record/, /multiplicador/, /\bscore\b/] },
+                        { label: 'area: ui', patterns: [/\bhud\b/, /menu/, /overlay/, /\bvidas?\b/, /pantalla/,
+                          /texto/, /reiniciar/, /fuente/] },
+                        { label: 'area: gameplay', patterns: [/asteroid/, /colision/, /choque/, /\bspawn\b/,
+                          /jugabilidad/, /se traba/, /aparicion/] },
+                      ];
+
+                      const HIGH_PRIORITY = [/\bcrash\b/, /se cierra/, /se congela/, /pantalla negra/,
+                        /no (se )?puede jugar/, /bloquead/, /no carga/, /pierd(e|o) (el |la )?(puntaje|progreso|datos)/,
+                        /no arranca/, /no inicia/, /injugable/, /no dispara/, /no se mueve/];
+                      const MID_PRIORITY = [/\blag\b/, /\bfps\b/, /\blent(o|a|os|as)\b/, /tirones?/, /a veces/,
+                        /intermitente/, /rendimiento/];
+                      const LOW_PRIORITY = [/cosmetic/, /estetic/, /ortografia/, /\btypo\b/, /sugerencia/,
+                        /me gustaria/, /estaria bueno/];
+
+                      const typeScores = TYPE_RULES
+                        .map((rule, index) => ({ label: rule.label, index, score: hits(rule.patterns, text) }))
+                        .sort((a, b) => b.score - a.score || a.index - b.index);
+                      const typeLabel = typeScores[0].score > 0 ? typeScores[0].label : 'triage';
+
+                      const areas = typeLabel === 'tipo: documentacion'
+                        ? []
+                        : AREA_RULES
+                          .filter((rule) => hits(rule.patterns, text) > 0)
+                          .map((rule) => rule.label);
+
+                      const priority = hits(HIGH_PRIORITY, text) > 0
+                        ? 'prioridad: alta'
+                        : hits(MID_PRIORITY, text) > 0
+                          ? 'prioridad: media'
+                          : hits(LOW_PRIORITY, text) > 0
+                            ? 'prioridad: baja'
+                            : null;
+
+                      const hasSteps = /\bpasos?\b.{0,20}\breproduc/.test(probe)
+                        || /\breproduc(ir|e|ible|ion)/.test(probe)
+                        || /\bsteps to repro/.test(probe)
+                        || /^[ \t]*\d+[.)][ \t]+\S/m.test(withoutHeadings);
+                      const hasEnv = /\b(navegador|browser|sistema operativo|chrome|firefox|edge|safari|opera|brave|windows|macos|linux|android|ios|movil|telefono)\b/.test(probe);
+                      const hasMedia = /!\[[^\]]*\]\(|<img\s|https?:\/\/\S+\.(png|jpe?g|gif|webp|mp4|mov|webm)/i.test(original);
+                      const hasCode = /```|uncaught|stack trace|traceback|console\.(log|error|warn)/i.test(withoutHeadings);
+
+                      const labels = [...new Set([
+                        typeLabel,
+                        ...areas,
+                        ...(priority ? [priority] : []),
+                        ...(original.trim().length < 40 || (typeLabel === 'tipo: bug' && !hasSteps)
+                          ? ['necesita-informacion']
+                          : []),
+                      ])];
+
+                      let branch = 'main';
+                      let commit = null;
+                      try {
+                        const { data: repoData } = await github.rest.repos.get({ owner, repo });
+                        branch = repoData.default_branch;
+                        const { data: commitData } = await github.rest.repos.getCommit({ owner, repo, ref: branch });
+                        commit = {
+                          short: commitData.sha.slice(0, 7),
+                          url: commitData.html_url,
+                          message: String(commitData.commit.message || '').split('\n')[0],
+                        };
+                      } catch (error) {
+                        core.warning(`No se pudo leer el commit de la rama por defecto: ${error.message}`);
+                      }
+
+                      const plain = (label) => label.replace(/^[^:]+:\s*/, '');
+                      const escapeCell = (value) => String(value || '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+                      const check = (ok) => (ok ? '✅' : '❌');
+
+                      const author = issue.user ? `@${issue.user.login}` : 'desconocido';
+                      const createdAt = issue.created_at ? new Date(issue.created_at) : null;
+                      const createdText = createdAt
+                        ? `${createdAt.toISOString().replace('T', ' ').slice(0, 16)} UTC`
+                        : 'desconocido';
+                      const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+                      const areaText = areas.length
+                        ? areas.map((label) => `\`${plain(label)}\``).join(', ')
+                        : '_sin área detectada_';
+
+                      const rows = [
+                        ['Issue', `#${issue.number}`],
+                        ['Autor', author],
+                        ['Creado', createdText],
+                        ['Rama', `\`${branch}\``],
+                        ['Commit', commit ? `[\`${commit.short}\`](${commit.url}) — ${escapeCell(commit.message)}` : '_no disponible_'],
+                        ['Tipo detectado', `\`${plain(typeLabel)}\``],
+                        ['Áreas', areaText],
+                        ['Prioridad sugerida', priority ? `\`${plain(priority)}\`` : '_sin determinar_'],
+                        ['Ejecución', `[log del run](${runUrl})`],
+                      ];
+
+                      const table = [
+                        '| Campo | Valor |',
+                        '| --- | --- |',
+                        ...rows.map(([key, value]) => `| **${key}** | ${value} |`),
+                      ].join('\n');
+
+                      const checklist = [
+                        '- [ ] Reproducir en el commit indicado',
+                        areas.length
+                          ? `- [ ] Revisar ${areas.map((label) => `\`${plain(label)}\``).join(', ')}`
+                          : '- [ ] Identificar el área afectada',
+                        priority ? '- [ ] Confirmar la prioridad sugerida' : '- [ ] Asignar prioridad',
+                        '- [ ] Responder al autor',
+                      ];
+
+                      const newBody = [
+                        MARKER,
+                        '',
+                        '## 📋 Información del reporte',
+                        '',
+                        table,
+                        '',
+                        '### 🔎 Señales del reporte',
+                        '',
+                        `- ${check(hasSteps)} Pasos de reproducción`,
+                        `- ${check(hasEnv)} Entorno (navegador / sistema operativo)`,
+                        `- ${check(hasMedia)} Capturas o vídeo`,
+                        `- ${check(hasCode)} Código o errores de consola`,
+                        '',
+                        '### ✅ Checklist de revisión',
+                        '',
+                        ...checklist,
+                        '',
+                        '---',
+                        '',
+                        '## 📝 Descripción original',
+                        '',
+                        `> _Sin modificaciones — copiada tal cual la escribió ${author}._`,
+                        '',
+                        original.trim() ? original : '_(el autor no escribió ninguna descripción)_',
+                        '',
+                        '<sub>Formateado automáticamente por `.github/workflows/issue-triage.yml`.</sub>',
+                      ].join('\n');
+
+                      const summary = [
+                        `## Issue #${issue.number}`,
+                        '',
+                        `Etiquetas: ${labels.map((label) => `\`${label}\``).join(', ')}`,
+                        '',
+                        newBody,
+                      ].join('\n');
+
+                      if (dryRun) {
+                        core.notice('Modo simulación: no se modifica el issue.');
+                        await core.summary.addRaw(summary, true).write();
+                        core.info(`Etiquetas que se aplicarían: ${labels.join(', ')}`);
+                        return;
+                      }
+
+                      let failed = false;
+
+                      try {
+                        await github.rest.issues.update({
+                          owner,
+                          repo,
+                          issue_number: issue.number,
+                          body: newBody,
+                        });
+                        core.notice(`Issue #${issue.number} formateado.`);
+                      } catch (error) {
+                        failed = true;
+                        core.error(`No se pudo actualizar el issue #${issue.number}: ${error.message}`);
+                      }
+
+                      for (const name of labels) {
+                        const definition = CATALOG[name];
+                        if (!definition) continue;
+                        try {
+                          await github.rest.issues.createLabel({
+                            owner,
+                            repo,
+                            name,
+                            color: definition.color,
+                            description: definition.description,
+                          });
+                        } catch (error) {
+                          // 422 = la etiqueta ya existe; es el caso normal.
+                          if (error.status !== 422) {
+                            core.warning(`No se pudo crear la etiqueta "${name}": ${error.message}`);
+                          }
+                        }
+                      }
+
+                      try {
+                        await github.rest.issues.addLabels({
+                          owner,
+                          repo,
+                          issue_number: issue.number,
+                          labels,
+                        });
+                        core.notice(`Etiquetas aplicadas: ${labels.join(', ')}`);
+                      } catch (error) {
+                        failed = true;
+                        core.error(`No se pudieron aplicar las etiquetas: ${error.message}`);
+                      }
+
+                      await core.summary.addRaw(summary, true).write();
+
+                      if (failed) {
+                        core.setFailed('El formateo automático del issue no se completó.');
+                      }

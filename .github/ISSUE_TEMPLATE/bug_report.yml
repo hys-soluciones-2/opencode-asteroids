@@ -1,0 +1,90 @@
+name: Reportar un bug
+description: Algo del juego no funciona como debería.
+title: "[Bug]: "
+labels: ["tipo: bug"]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              Gracias por tomarte el tiempo de reportarlo. Cuantos más detalles, más rápido se puede reproducir y arreglar.
+
+    - type: textarea
+      id: que-paso
+      attributes:
+          label: ¿Qué pasó?
+          description: Cuéntanos qué viste y qué esperabas que pasara.
+          placeholder: "Ejemplo: al llegar al nivel 4 la nave deja de responder a las flechas."
+      validations:
+          required: true
+
+    - type: textarea
+      id: pasos
+      attributes:
+          label: Pasos para reproducir
+          description: Escribe una lista numerada con los pasos exactos.
+          placeholder: |
+              1. Abrir el juego
+              2. Llegar al nivel 4
+              3. Pulsar la flecha izquierda
+          value: |
+              1.
+              2.
+              3.
+      validations:
+          required: true
+
+    - type: textarea
+      id: esperado
+      attributes:
+          label: Comportamiento esperado
+          description: ¿Qué debería haber pasado en su lugar?
+      validations:
+          required: false
+
+    - type: input
+      id: navegador
+      attributes:
+          label: Navegador y versión
+          placeholder: "Chrome 131, Firefox 133, Safari 18…"
+      validations:
+          required: true
+
+    - type: dropdown
+      id: sistema-operativo
+      attributes:
+          label: Sistema operativo
+          options:
+              - Windows
+              - macOS
+              - Linux
+              - Android
+              - iOS
+              - Otro
+      validations:
+          required: true
+
+    - type: input
+      id: nivel-puntaje
+      attributes:
+          label: Nivel y puntaje (si aplica)
+          placeholder: "Nivel 4 · 1250 puntos"
+      validations:
+          required: false
+
+    - type: textarea
+      id: evidencia
+      attributes:
+          label: Capturas, vídeo o errores de consola
+          description: Arrastra imágenes aquí o pega el error de la consola del navegador (F12 → Console).
+      validations:
+          required: false
+
+    - type: checkboxes
+      id: comprobaciones
+      attributes:
+          label: Antes de enviar
+          options:
+              - label: Probé con la última versión de la rama `main`
+                required: true
+              - label: Recargué la página y el problema sigue ocurriendo
+                required: false
